@@ -4,311 +4,633 @@
 @inject TransportIn.Services.AuthService AuthService
 @inject TransportIn.Services.EmergencyService EmergencyService
 @inject TransportIn.Services.OrderService OrderService
+@inject TransportIn.Services.DriverReportService ReportService
+@inject IJSRuntime JS
 @implements IDisposable
 @inject NavigationManager Navigation
 
 <div class="admin-layout">
-    <!-- ===== САЙДБАР ===== -->
     <aside class="admin-sidebar">
         <div class="sidebar-header">
             <h4><i class="bi bi-truck-front-fill"></i> TransportIn</h4>
             <small>Диспетчерський пульт</small>
         </div>
         <nav class="mt-3">
-            <a class="nav-link" href="/admin-dashboard">
-                <i class="bi bi-grid-1x2-fill"></i> Панель адміна
-            </a>
-            <a class="nav-link" href="/manager-dashboard">
-                <i class="bi bi-people-fill"></i> Менеджер
-            </a>
-            <a class="nav-link active" href="/driver-dashboard">
-                <i class="bi bi-person-badge-fill"></i> Водій
-            </a>
-            <a class="nav-link" href="/counter">
-                <i class="bi bi-graph-up-arrow"></i> Аналітика
-            </a>
+            @if (AuthService.CurrentUser?.Role == TransportIn.Models.UserRole.Admin)
+            {
+                <a class="nav-link @(IsActive("/admin-dashboard") ? "active" : "")" href="/admin-dashboard"><i class="bi bi-grid-1x2-fill"></i> Панель адміна</a>
+            }
+            @if (AuthService.CurrentUser?.Role == TransportIn.Models.UserRole.Manager)
+            {
+                <a class="nav-link @(IsActive("/manager-dashboard") ? "active" : "")" href="/manager-dashboard"><i class="bi bi-people-fill"></i> Менеджер</a>
+            }
+            @if (AuthService.CurrentUser?.Role == TransportIn.Models.UserRole.Driver)
+            {
+                <a class="nav-link @(IsActive("/driver-dashboard") ? "active" : "")" href="/driver-dashboard"><i class="bi bi-person-badge-fill"></i> Водій</a>
+            }
+
+            @if (AuthService.CurrentUser?.Role != TransportIn.Models.UserRole.Driver)
+            {
+                <a class="nav-link @(IsActive("/history") ? "active" : "")" href="/history"><i class="bi bi-clock-history"></i> Історія</a>
+            }
+
         </nav>
     </aside>
 
-    <!-- ===== ОСНОВНИЙ КОНТЕНТ ===== -->
     <main class="admin-main">
-        <!-- Верхня панель -->
         <div class="top-navbar">
             <div>
-                <h5 class="mb-0" style="font-weight: 600; color: var(--text-primary);">Кабінет водія</h5>
-                <small style="color: var(--text-secondary);">@AuthService.CurrentUser?.FullName</small>
+                <h5 class="mb-0" style="font-weight:600;color:var(--text-primary);">Кабінет водія</h5>
+                <small style="color:var(--text-secondary);">@AuthService.CurrentUser?.FullName</small>
             </div>
             <div class="user-info">
-                <button class="btn-logout" @onclick="Logout">
-                    <i class="bi bi-box-arrow-right"></i> <span class="d-none d-sm-inline">Вийти</span>
-                </button>
+                <button class="btn-logout" @onclick="Logout"><i class="bi bi-box-arrow-right"></i> <span class="d-none d-sm-inline">Вийти</span></button>
             </div>
         </div>
 
         <div class="content-section">
-            <!-- Сповіщення про загрози -->
-            <div class="emergency-panel" style="border-left-color: @GetEmergencyColor()">
-                <div class="emergency-header" style="background: @GetEmergencyHeaderBg()">
-                    <h5>
-                        <i class="bi @GetEmergencyIcon()" style="color: @GetEmergencyColor()"></i>
-                        Статус безпеки: @EmergencyService.CurrentEmergency
-                    </h5>
-                    <span class="emergency-status @GetEmergencyClass()">
-                        <i class="bi @GetEmergencyStatusIcon()"></i>
-                        @EmergencyService.CurrentEmergency
-                    </span>
+            <!-- ПОВІДОМЛЕННЯ ПРО ЗАГРОЗИ -->
+            @if (!string.IsNullOrEmpty(EmergencyService.CurrentEmergency) && EmergencyService.CurrentEmergency != "Спокійно")
+            {
+                <div class="threat-alert-driver @(GetThreatClass())">
+                    <div class="threat-title">
+                        <i class="bi @GetThreatIcon()"></i>
+                        Увага! @EmergencyService.CurrentEmergency
+                    </div>
+                    <div class="threat-body">@GetThreatAdvice()</div>
                 </div>
-                <div class="emergency-body">
-                    <p class="mb-0" style="color: var(--text-secondary);">
-                        Дотримуйтесь інструкцій логістичного центру та правил безпеки для цього режиму.
-                    </p>
-                </div>
-            </div>
-
-            <div class="row g-4">
-                <!-- Ліва колонка: Замовлення -->
-                <div class="col-lg-7">
-                    <div class="modern-card">
-                        <div class="card-header-custom">
-                            <h5>
-                                <span class="header-icon blue"><i class="bi bi-truck"></i></span>
-                                Мої призначені замовлення
-                            </h5>
-                            <span class="badge-count">@OrderService.GetAllOrders().Count активних</span>
-                        </div>
-                        <div class="card-body-custom">
-                            @{
-                                var assignedOrders = OrderService.GetAllOrders();
-                            }
-
-                            @if (!assignedOrders.Any())
-                            {
-                                <div class="text-center py-5" style="color: var(--text-secondary);">
-                                    <i class="bi bi-inbox" style="font-size: 3rem; opacity: 0.3;"></i>
-                                    <p class="mt-3 mb-0">Наразі немає активних призначень</p>
-                                </div>
-                            }
-                            else
-                            {
-                                @foreach (var order in assignedOrders)
+            }
+            <!-- ВІДПОВІДІ ДИСПЕТЧЕРА -->
+            @if (replies.Count > 0)
+            {
+                <div class="modern-card">
+                    <div class="card-header-custom">
+                        <h5><span class="header-icon blue"><i class="bi bi-chat-left-text"></i></span> Відповіді диспетчера</h5>
+                        <span class="badge-count">@replies.Count(r => !r.IsRead) нових</span>
+                    </div>
+                    <div class="card-body-custom">
+                        @foreach (var r in replies)
+                        {
+                            <div class="mb-2 p-2" style="background:@(r.IsRead ? "rgba(255,255,255,.03)" : "rgba(59,130,246,.12)");border-radius:6px;font-size:.88rem">
+                                <div style="font-weight:600;color:var(--text-primary)">@r.Title</div>
+                                <div style="font-size:.75rem;color:var(--text-secondary)">@r.CreatedAt.ToLocalTime().ToString("dd.MM HH:mm")</div>
+                                <div class="mt-1">@r.Text</div>
+                                @if (!r.IsRead)
                                 {
-                                    <div class="modern-card" style="margin-bottom: 1rem; border: 1px solid var(--border-color);">
-                                        <div class="card-body-custom">
-                                            <div class="d-flex justify-content-between align-items-start mb-3">
-                                                <div>
-                                                    <h6 class="mb-1" style="color: var(--text-primary); font-weight: 700;">
-                                                        Замовлення №@order.Id: @order.CargoName
-                                                    </h6>
-                                                    <p class="mb-1" style="color: var(--text-secondary); font-size: 0.85rem;">
-                                                        <i class="bi bi-building"></i> @order.CustomerCompany (@order.CustomerName)
-                                                    </p>
-                                                </div>
-                                                <span class="badge-modern badge-primary">@order.Status</span>
-                                            </div>
-
-                                            <div class="row g-2 mb-3">
-                                                <div class="col-md-6">
-                                                    <div style="background: var(--bg-input); padding: 0.75rem; border-radius: 8px;">
-                                                        <div style="font-size: 0.75rem; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 0.25rem;">
-                                                            <i class="bi bi-geo-alt-fill" style="color: var(--primary-blue);"></i> Звідки
-                                                        </div>
-                                                        <div style="color: var(--text-primary); font-size: 0.9rem;">@string.Join(" → ", order.LoadingPoints)</div>
-                                                    </div>
-                                                </div>
-                                                <div class="col-md-6">
-                                                    <div style="background: var(--bg-input); padding: 0.75rem; border-radius: 8px;">
-                                                        <div style="font-size: 0.75rem; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 0.25rem;">
-                                                            <i class="bi bi-flag-fill" style="color: var(--success-green);"></i> Куди
-                                                        </div>
-                                                        <div style="color: var(--text-primary); font-size: 0.9rem;">@string.Join(" → ", order.DeliveryPoints)</div>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div class="row g-2 mb-3">
-                                                <div class="col-6">
-                                                    <div style="font-size: 0.75rem; color: var(--text-secondary);">Вага</div>
-                                                    <div style="font-weight: 600; color: var(--text-primary);">@order.WeightTons т</div>
-                                                </div>
-                                                <div class="col-6">
-                                                    <div style="font-size: 0.75rem; color: var(--text-secondary);">Об'єм</div>
-                                                    <div style="font-weight: 600; color: var(--text-primary);">@order.VolumeM3 м³</div>
-                                                </div>
-                                            </div>
-
-                                            <div class="d-flex gap-2 flex-wrap">
-                                                <button class="btn-modern"
-                                                        style="background: var(--bg-input); color: var(--text-secondary); border: 1px solid var(--border-color);"
-                                                        @onclick='() => UpdateOrderStatus(order, "Прибув на завантаження")'>
-                                                    <i class="bi bi-geo-alt"></i> Прибув на завантаження
-                                                </button>
-                                                <button class="btn-modern btn-add"
-                                                        @onclick='() => UpdateOrderStatus(order, "В дорозі / Виконання")'>
-                                                    <i class="bi bi-truck"></i> В дорозі
-                                                </button>
-                                                <button class="btn-modern"
-                                                        style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.3);"
-                                                        @onclick='() => UpdateOrderStatus(order, "Доставлено / Завершено")'>
-                                                    <i class="bi bi-check-circle"></i> Доставлено
-                                                </button>
-                                            </div>
+                                    <button class="btn-action mt-2" @onclick="() => ReportService.MarkReplyRead(r.Id)"><i class="bi bi-check-circle"></i> Прочитано</button>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+            @if (currentOrder == null)
+            {
+                <!-- Порожній стан: немає призначених замовлень -->
+                <div class="modern-card">
+                    <div class="card-body-custom">
+                        <div class="empty-state">
+                            <i class="bi bi-truck"></i>
+                            <h4>Немає активних замовлень</h4>
+                            <p>Наразі вам не призначено жодного замовлення. Після призначення менеджером воно з'явиться тут.</p>
+                        </div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="driver-grid">
+                    <!-- ===== ЛІВА КОЛОНКА: ДЕТАЛІ + СТАДІЇ ===== -->
+                    <div>
+                        <!-- Деталі замовлення -->
+                        <div class="modern-card mb-4">
+                            <div class="card-header-custom">
+                                <h5><span class="header-icon blue"><i class="bi bi-box-seam"></i></span> Замовлення №@currentOrder.Id</h5>
+                                <span class="status-badge @DriverStatusClass(currentOrder.Status)">@currentOrder.Status</span>
+                            </div>
+                            <div class="card-body-custom">
+                                <div class="order-detail-grid">
+                                    <div class="detail-block">
+                                        <div class="detail-block-title"><i class="bi bi-building"></i> Замовник</div>
+                                        <div class="detail-block-value">@currentOrder.CustomerCompany</div>
+                                        <div class="detail-block-sub">@currentOrder.CustomerName · @currentOrder.CustomerPhone</div>
+                                    </div>
+                                    <div class="detail-block">
+                                        <div class="detail-block-title"><i class="bi bi-truck"></i> Транспортний засіб</div>
+                                        <div class="detail-block-value">@currentOrder.VehicleModel</div>
+                                        <div class="detail-block-sub">Держномер: @currentOrder.VehiclePlate</div>
+                                    </div>
+                                    <div class="detail-block">
+                                        <div class="detail-block-title"><i class="bi bi-box"></i> Вантаж</div>
+                                        <div class="detail-block-value">@currentOrder.CargoName</div>
+                                        <div class="detail-block-sub">
+                                            Вага: @currentOrder.WeightTons т · Об'єм: @currentOrder.VolumeM3 м³
+                                            @if (currentOrder.NeedsRefrigerator)
+                                            {
+                                                <span style="color:#60a5fa">❄️ рефрижератор</span>
+                                            }
                                         </div>
                                     </div>
+                                    <div class="detail-block">
+                                        <div class="detail-block-title"><i class="bi bi-geo-alt"></i> Маршрут</div>
+                                        <div class="detail-block-value">@currentOrder.Points.Count точок</div>
+                                        <div class="detail-block-sub">@RouteSummary()</div>
+                                    </div>
+                                </div>
+
+                                <!-- Точки маршруту -->
+                                <div class="mt-3">
+                                    <div class="detail-block-title" style="margin-bottom:.5rem"><i class="bi bi-signpost-2"></i> Пункти маршруту</div>
+                                    @for (int i = 0; i < currentOrder.Points.Count; i++)
+                                    {
+                                        var p = currentOrder.Points[i];
+                                        <div class="stage-row @(i < currentOrder.CompletedPoints ? "done" : (i == currentOrder.CompletedPoints ? "active" : "pending"))">
+                                            <div class="stage-icon">
+                                                @if (i < currentOrder.CompletedPoints)
+                                                {
+                                                    <i class="bi bi-check-lg"></i>
+                                                }
+                                                else if (i == currentOrder.CompletedPoints)
+                                                {
+                                                    <i class="bi bi-hourglass-split"></i>
+                                                }
+                                                else
+                                                {
+                                                    <span style="font-size:.75rem;font-weight:700">@(i + 1)</span>
+                                                }
+                                            </div>
+                                            <div style="flex-grow:1">
+                                                <div class="stage-label">
+                                                    <span class="point-type-badge @(p.IsLoading ? "loading" : "delivery")" style="font-size:.65rem;padding:.1rem .35rem;margin-right:.4rem">
+                                                        @(p.IsLoading ? "ЗАВАНТАЖ." : "ДОСТАВКА")
+                                                    </span>
+                                                    @p.Address
+                                                </div>
+                                                <div class="stage-time">
+                                                    <i class="bi bi-person me-1"></i>@p.ContactName · <i class="bi bi-telephone me-1"></i>@p.ContactPhone
+                                                </div>
+                                            </div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Стадії виконання -->
+                        <div class="modern-card">
+                            <div class="card-header-custom">
+                                <h5><span class="header-icon green"><i class="bi bi-check2-square"></i></span> Стадії виконання</h5>
+                            </div>
+                            <div class="card-body-custom">
+                                <div class="stages-timeline">
+                                    @foreach (var s in stages)
+                                    {
+                                        <div class="stage-row @s.StateClass">
+                                            <div class="stage-icon">
+                                                @if (s.State == "done")
+                                                {
+                                                    <i class="bi bi-check-lg"></i>
+                                                }
+                                                else if (s.State == "active")
+                                                {
+                                                    <i class="bi bi-hourglass-split"></i>
+                                                }
+                                                else if (s.State == "blocked")
+                                                {
+                                                    <i class="bi bi-lock-fill"></i>
+                                                }
+                                                else
+                                                {
+                                                    <span style="font-size:.7rem;font-weight:700">@s.Number</span>
+                                                }
+                                            </div>
+                                            <div class="stage-label">@s.Label</div>
+                                            @if (!string.IsNullOrEmpty(s.Time))
+                                            {
+                                                <div class="stage-time">@s.Time</div>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+
+                                <!-- Кнопки дій -->
+                                <div class="stage-actions">
+                                    @if (IsSuspended)
+                                    {
+                                        <div class="threat-alert-driver" style="margin-top:1rem;width:100%">
+                                            <div class="threat-title"><i class="bi bi-pause-circle-fill"></i> Замовлення призупинено</div>
+                                            <div class="threat-body">
+                                                @if (IsFinalStageActive)
+                                                {
+                                                    <text>Менеджер призупинив це замовлення, але всі пункти вже виконані, тому ви можете його завершити.</text>
+                                                }
+                                                else
+                                                {
+                                                    <text>Менеджер призупинив це замовлення. Продовжити можна після відновлення, ваш прогрес збережено.</text>
+                                                }
+                                            </div>
+                                        </div>
+                                    }
+                                    @if (currentStageIndex < stages.Count && stages[currentStageIndex].State == "active" && (!IsSuspended || IsFinalStageActive) && !IsCurrentStageBlocked)
+                                    {
+                                        <button class="btn-stage primary" @onclick="ConfirmStage">
+                                            <i class="bi bi-check-circle-fill"></i> @stages[currentStageIndex].ButtonLabel
+                                        </button>
+                                    }
+                                    @if (IsCurrentStageBlocked)
+                                    {
+                                        <div class="threat-alert-driver danger" style="margin-top:1rem;width:100%">
+                                            <div class="threat-title"><i class="bi bi-exclamation-triangle-fill"></i> Рух заблоковано</div>
+                                            <div class="threat-body">Через @EmergencyService.CurrentEmergency виїзд/продовження руху тимчасово заблоковано згідно з протоколом безпеки. Очікуйте повідомлення від диспетчера.</div>
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===== ПРАВА КОЛОНКА: КАРТА + ПОВІДОМЛЕННЯ ===== -->
+                    <div>
+                        <!-- Карта маршруту -->
+                        <div class="modern-card mb-4">
+                            <div class="card-header-custom">
+                                <h5><span class="header-icon blue"><i class="bi bi-map"></i></span> Мій маршрут</h5>
+                            </div>
+                            <div class="card-body-custom p-0">
+                                <div style="position:relative">
+                                    <div @ref="mapEl" style="height:560px;width:100%"></div>
+                                    @if (EmergencyService.CurrentEmergency == "Повітряна тривога")
+                                    {
+                                        <div style="position:absolute;inset:0;z-index:500;pointer-events:none;background:rgba(220,38,38,.18);box-shadow:inset 0 0 0 4px rgba(220,38,38,.9), inset 0 0 60px rgba(220,38,38,.55)"></div>
+                                        <div style="position:absolute;top:10px;left:50px;z-index:1000;background:rgba(220,38,38,.95);color:#fff;padding:.3rem .7rem;border-radius:8px;font-size:.8rem;font-weight:600">
+                                            <i class="bi bi-exclamation-triangle-fill me-1"></i> ТРИВОГА
+                                        </div>
+                                    }
+                                </div>
+
+                                @if (!string.IsNullOrEmpty(mapMessage))
+                                {
+                                    <div class="p-2" style="background:rgba(245,158,11,.1);border-top:1px solid rgba(245,158,11,.3);color:#fbbf24;font-size:.82rem">
+                                        <i class="bi bi-exclamation-triangle-fill me-1"></i> @mapMessage
+                                    </div>
                                 }
-                            }
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Права колонка: Повідомлення про проблеми -->
-                <div class="col-lg-5">
-                    <div class="modern-card" style="border: 1px solid rgba(239, 68, 68, 0.3);">
-                        <div class="card-header-custom">
-                            <h5>
-                                <span class="header-icon" style="background: rgba(239, 68, 68, 0.15); color: #f87171;">
-                                    <i class="bi bi-exclamation-triangle"></i>
-                                </span>
-                                Повідомити про проблему
-                            </h5>
-                        </div>
-                        <div class="card-body-custom">
-                            <div class="mb-3">
-                                <label class="form-label" style="color: var(--text-secondary); font-size: 0.8rem; text-transform: uppercase;">Тип проблеми</label>
-                                <select class="form-select" style="background: var(--bg-input); border-color: var(--border-color); color: var(--text-primary);" @bind="problemType">
-                                    <option value="ДТП / Перекриття дороги (Адмін)">ДТП / Проблема на дорозі</option>
-                                    <option value="Клієнт не виходить на зв'язок (Менеджер)">Проблема зі стороною клієнта</option>
-                                    <option value="Технічна несправність авто">Технічна поломка автомобіля</option>
-                                    <option value="Погіршення самопочуття">Проблеми зі здоров'ям</option>
-                                </select>
                             </div>
-                            <div class="mb-3">
-                                <label class="form-label" style="color: var(--text-secondary); font-size: 0.8rem; text-transform: uppercase;">Опис проблеми</label>
-                                <textarea class="form-control" rows="4"
-                                          style="background: var(--bg-input); border-color: var(--border-color); color: var(--text-primary);"
-                                          @bind="problemDescription"
-                                          placeholder="Опишіть ситуацію детально..."></textarea>
-                            </div>
-                            <button class="btn-modern w-100"
-                                    style="background: var(--danger-red); color: white;"
-                                    @onclick="SendProblemReport">
-                                <i class="bi bi-send"></i> Надіслати диспетчеру
-                            </button>
-
-                            @if (reportSent)
-                            {
-                                <div class="alert mt-3 mb-0"
-                                     style="background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.3); color: #34d399; border-radius: 8px;">
-                                    <i class="bi bi-check-circle-fill"></i> Повідомлення успішно надіслано!
-                                </div>
-                            }
                         </div>
-                    </div>
 
-                    <!-- Додаткова картка: Контактна інформація -->
-                    <div class="modern-card mt-4">
-                        <div class="card-header-custom">
-                            <h5>
-                                <span class="header-icon green"><i class="bi bi-telephone"></i></span>
-                                Контакти диспетчера
-                            </h5>
-                        </div>
-                        <div class="card-body-custom">
-                            <div class="d-flex align-items-center mb-2">
-                                <i class="bi bi-telephone-fill" style="color: var(--success-green); font-size: 1.25rem; margin-right: 0.75rem;"></i>
-                                <div>
-                                    <div style="font-size: 0.75rem; color: var(--text-secondary);">Гаряча лінія</div>
-                                    <div style="font-weight: 600; color: var(--text-primary);">+380 (XX) XXX-XX-XX</div>
-                                </div>
+                        <!-- Повідомлення про проблеми -->
+                        <div class="modern-card">
+                            <div class="card-header-custom">
+                                <h5><span class="header-icon" style="background:rgba(239,68,68,.15);color:#f87171"><i class="bi bi-exclamation-triangle"></i></span> Повідомити про проблему</h5>
                             </div>
-                            <div class="d-flex align-items-center">
-                                <i class="bi bi-envelope-fill" style="color: var(--primary-blue); font-size: 1.25rem; margin-right: 0.75rem;"></i>
-                                <div>
-                                    <div style="font-size: 0.75rem; color: var(--text-secondary);">Email</div>
-                                    <div style="font-weight: 600; color: var(--text-primary);">dispatcher@transportin.com</div>
+                            <div class="card-body-custom">
+                                <div class="form-section-title"><i class="bi bi-tag"></i> Тип проблеми</div>
+                                <div class="problem-type-btns">
+                                    <button class="problem-type-btn @(problemCategory == "admin" ? "selected" : "")" @onclick='() => problemCategory = "admin"'>
+                                        <i class="bi bi-shield-exclamation d-block mb-1"></i>
+                                        ДТП / дорога
+                                        <div style="font-size:.68rem;font-weight:400;opacity:.7;margin-top:.2rem">→ Адміністратору</div>
+                                    </button>
+                                    <button class="problem-type-btn @(problemCategory == "manager" ? "selected" : "")" @onclick='() => problemCategory = "manager"'>
+                                        <i class="bi bi-person-x d-block mb-1"></i>
+                                        Клієнт / вантаж
+                                        <div style="font-size:.68rem;font-weight:400;opacity:.7;margin-top:.2rem">→ Менеджеру</div>
+                                    </button>
                                 </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label-modern">Тема *</label>
+                                    <input class="dark-input w-100 @ProblemErr("Subject")" @bind="problemSubject" placeholder="Коротко опишіть проблему" />
+                                    @ProblemMsg("Subject")
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label-modern">Опис *</label>
+                                    <textarea class="dark-input w-100 @ProblemErr("Body")" rows="4" @bind="problemBody" placeholder="Детально опишіть ситуацію, місце, обставини..."></textarea>
+                                    @ProblemMsg("Body")
+                                </div>
+
+                                @if (problemSent)
+                                {
+                                    <div class="form-banner-error" style="background:rgba(16,185,129,.1);border-color:rgba(16,185,129,.3);color:#34d399">
+                                        <i class="bi bi-check-circle-fill"></i> Повідомлення успішно надіслано відповідальній стороні!
+                                    </div>
+                                }
+
+                                <button class="btn-modern w-100" style="background:var(--danger-red);color:white;height:44px" @onclick="SendProblemReport">
+                                    <i class="bi bi-send"></i> Надіслати диспетчеру
+                                </button>
+                                @if (!string.IsNullOrEmpty(problemSendError))
+                                {
+                                    <div class="alert alert-danger">
+                                        @problemSendError
+                                    </div>
+                                }
                             </div>
                         </div>
                     </div>
                 </div>
-            </div>
+            }
         </div>
     </main>
 </div>
 
 @code {
-    private string problemType = "ДТП / Перекриття дороги (Адмін)";
-    private string problemDescription = "";
-    private bool reportSent = false;
+    private OrderVM? currentOrder;
+    private List<StageVM> stages = new();
+    private int currentStageIndex = 0;
+    private bool isBlockedByThreat = false;
+
+    private string problemCategory = "admin";
+    private string problemSubject = "";
+    private string problemBody = "";
+    private bool problemSent = false;
+    private Dictionary<string, string> problemErrors = new();
+    private List<TransportIn.Services.DriverReplyItem> replies = new();
+
+    private void LoadReplies()
+    {
+        var id = AuthService.CurrentUser?.EmployeeId;
+        replies = id.HasValue ? ReportService.GetRepliesForDriver(id.Value) : new();
+    }
+
+    private void OnReportChanged() => InvokeAsync(() =>
+    {
+        LoadReplies();
+        StateHasChanged();
+    });
+    private class OrderVM
+    {
+        public int Id; public string CustomerCompany = ""; public string CustomerName = ""; public string CustomerPhone = "";
+        public string VehicleModel = ""; public string VehiclePlate = "";
+        public string CargoName = ""; public double WeightTons; public double VolumeM3; public bool NeedsRefrigerator;
+        public int TotalDistance; public int TotalTime;
+        public string Status = "Призначено";
+        public List<PointVM> Points = new();
+        public int CompletedPoints;
+    }
+
+    private class PointVM
+    {
+        public bool IsLoading; public string Address = ""; public string ContactName = ""; public string ContactPhone = ""; public string OperationType = "";
+    }
+
+    private class StageVM
+    {
+        public int Number; public string Label = ""; public string ButtonLabel = ""; public string State = "pending"; public string Time = "";
+        public int PointId; public string TargetStatus = ""; public bool IsDeparture; public bool IsFinal;
+        public string StateClass => State;
+    }
 
     protected override void OnInitialized()
     {
+        var userRole = AuthService.CurrentUser?.Role;
+        if (userRole != TransportIn.Models.UserRole.Driver)
+        {
+            Navigation.NavigateTo(GetRedirectPath(userRole));
+            return;
+        }
+
         EmergencyService.OnChange += OnEmergencyChanged;
         OrderService.OnChange += OnOrderChanged;
+        CheckThreatBlock();
+        ReportService.OnChange += OnReportChanged;
+        LoadReplies();
+        LoadCurrentOrder();
     }
 
-    private void OnEmergencyChanged() => InvokeAsync(StateHasChanged);
-    private void OnOrderChanged() => InvokeAsync(StateHasChanged);
-
-    private string GetAlertClass(string status) => status switch
+    private void OnEmergencyChanged()
     {
-        "Повітряна тривога" => "alert-danger",
-        "Ожеледиця" => "alert-warning",
-        "Потоп / Буря" => "alert-info",
-        _ => "alert-success"
-    };
-
-    private string GetEmergencyColor() => EmergencyService.CurrentEmergency switch
-    {
-        "Повітряна тривога" => "#ef4444",
-        "Ожеледиця" => "#f59e0b",
-        "Перекриття мостів" => "#f59e0b",
-        _ => "#10b981"
-    };
-
-    private string GetEmergencyHeaderBg() => EmergencyService.CurrentEmergency switch
-    {
-        "Повітряна тривога" => "rgba(239, 68, 68, 0.1)",
-        "Ожеледиця" => "rgba(245, 158, 11, 0.1)",
-        "Перекриття мостів" => "rgba(245, 158, 11, 0.1)",
-        _ => "rgba(16, 185, 129, 0.1)"
-    };
-
-    private string GetEmergencyIcon() => EmergencyService.CurrentEmergency switch
-    {
-        "Повітряна тривога" => "bi-exclamation-triangle-fill",
-        "Ожеледиця" => "bi-snow2",
-        "Перекриття мостів" => "bi-sign-stop-fill",
-        _ => "bi-check-circle-fill"
-    };
-
-    private string GetEmergencyClass() => EmergencyService.CurrentEmergency switch
-    {
-        "Повітряна тривога" => "status-danger",
-        "Ожеледиця" or "Перекриття мостів" => "status-warning",
-        _ => "status-calm"
-    };
-
-    private string GetEmergencyStatusIcon() => EmergencyService.CurrentEmergency switch
-    {
-        "Повітряна тривога" => "bi-exclamation-triangle-fill",
-        "Ожеледиця" => "bi-snow2",
-        "Перекриття мостів" => "bi-sign-stop-fill",
-        _ => "bi-check-circle-fill"
-    };
-
-    private void UpdateOrderStatus(TransportIn.Models.Order order, string newStatus)
-    {
-        order.Status = newStatus;
-        // Оновлюємо стан у сервісі
+        CheckThreatBlock();
+        mapDirty = true;           // змінились мости: карту треба перемалювати з новим маршрутом
+        InvokeAsync(StateHasChanged);
     }
+
+    // Подія приходить із сесії менеджера, тому оновлюємо в потоці цієї сторінки
+    private void OnOrderChanged()
+    {
+        InvokeAsync(() =>
+        {
+            LoadCurrentOrder();
+            StateHasChanged();
+        });
+    }
+
+    // Замовлення призупинено менеджером: кроки недоступні
+    private bool IsSuspended => currentOrder?.Status == "Призупинено";
+
+    // Поточний етап — завершення замовлення (усі пункти виконані)
+    private bool IsFinalStageActive => currentStageIndex < stages.Count && stages[currentStageIndex].IsFinal;
+
+    // Тривога блокує лише підтвердження виїзду; прибуття, завантаження й розвантаження дозволені
+    private bool IsCurrentStageBlocked =>
+        isBlockedByThreat && currentStageIndex < stages.Count && stages[currentStageIndex].IsDeparture;
+
+    private void LoadCurrentOrder()
+    {
+        // Лише замовлення, призначене саме цьому водієві, і лише його автомобіль
+        var dbOrder = OrderService.GetActiveOrderForDriver(AuthService.CurrentUser?.EmployeeId);
+
+        if (dbOrder == null)
+        {
+            currentOrder = null;
+            stages = new();
+            currentStageIndex = 0;
+            return;
+        }
+
+        // Пункти беремо з БД: там зберігаються контакти та статус виконання кожного пункту
+        var dbPoints = OrderService.GetPointProgress(dbOrder.Id);
+
+        currentOrder = new OrderVM
+        {
+            Id = dbOrder.Id,
+            CustomerCompany = dbOrder.CustomerCompany,
+            CustomerName = dbOrder.CustomerName,
+            CustomerPhone = dbOrder.CustomerPhone,
+            VehicleModel = OrderService.GetVehicleModel(dbOrder.AssignedVehiclePlate),
+            VehiclePlate = dbOrder.AssignedVehiclePlate,
+            CargoName = dbOrder.CargoName,
+            WeightTons = dbOrder.WeightTons,
+            VolumeM3 = dbOrder.VolumeM3,
+            NeedsRefrigerator = dbOrder.RequiresRefrigerator,
+            Status = dbOrder.Status,
+            Points = dbPoints.Select(p => new PointVM
+            {
+                IsLoading = p.IsLoading,
+                Address = p.Address,
+                ContactName = p.ContactName,
+                ContactPhone = p.ContactPhone,
+                OperationType = p.IsLoading ? "Завантаження" : "Доставка"
+            }).ToList()
+        };
+
+        BuildStages(dbPoints);
+        mapDirty = true;
+    }
+
+    // Будує список етапів за збереженим станом пунктів, тому після перезавантаження сторінки прогрес не втрачається
+    private void BuildStages(List<TransportIn.Services.PointProgress> dbPoints)
+    {
+        stages = new();
+        var number = 1;
+        var completedPoints = 0;
+
+        for (int i = 0; i < dbPoints.Count; i++)
+        {
+            var point = dbPoints[i];
+            var pointStages = TransportIn.Services.PointWorkflow.GetStages(
+                point.IsLoading, hasNextPoint: i < dbPoints.Count - 1);
+            var next = TransportIn.Services.PointWorkflow.GetNextStageIndex(pointStages, point.Status);
+
+            if (next >= pointStages.Count)
+                completedPoints++;
+
+            for (int j = 0; j < pointStages.Count; j++)
+            {
+                var step = pointStages[j];
+                stages.Add(new StageVM
+                {
+                    Number = number++,
+                    Label = $"Пункт {i + 1}: {step.Label}",
+                    ButtonLabel = step.ButtonLabel,
+                    State = j < next ? "done" : "pending",
+                    Time = (j == 0 && point.ActualArrival.HasValue)
+                        ? point.ActualArrival.Value.ToLocalTime().ToString("HH:mm")
+                        : "",
+                    PointId = point.Id,
+                    TargetStatus = step.Status,
+                    IsDeparture = step.IsDeparture
+                });
+            }
+        }
+
+        stages.Add(new StageVM
+        {
+            Number = number,
+            Label = "Замовлення завершено",
+            ButtonLabel = "Завершити замовлення",
+            IsFinal = true
+        });
+
+        if (currentOrder != null)
+            currentOrder.CompletedPoints = completedPoints;
+
+        currentStageIndex = stages.FindIndex(s => s.State != "done");
+        if (currentStageIndex < 0)
+            currentStageIndex = stages.Count;
+        else
+            stages[currentStageIndex].State = "active";
+    }
+
+    private void CheckThreatBlock()
+    {
+        isBlockedByThreat = TransportIn.Services.PointWorkflow.IsDepartureBlocked(EmergencyService.CurrentEmergency);
+    }
+
+    private void ConfirmStage()
+    {
+        if (currentOrder == null || currentStageIndex >= stages.Count || IsCurrentStageBlocked)
+            return;
+
+        var stage = stages[currentStageIndex];
+
+        // Під час призупинення кроки по пунктах заблоковані, але завершити виконане замовлення можна
+        if (IsSuspended && !stage.IsFinal)
+            return;
+
+        // Зберігаємо крок у БД; сервіс перевіряє, що він допустимий
+        if (stage.IsFinal)
+            OrderService.CompleteOrder(currentOrder.Id);
+        else
+            OrderService.SetPointStatus(stage.PointId, stage.TargetStatus);
+
+        // Перечитуємо стан із БД: на екрані завжди те, що збережено
+        LoadCurrentOrder();
+        StateHasChanged();
+    }
+
+    private string problemSendError = "";
 
     private void SendProblemReport()
     {
-        if (string.IsNullOrWhiteSpace(problemDescription)) return;
+        problemErrors.Clear();
+        problemSendError = "";
+        problemSent = false;
 
-        reportSent = true;
-        problemDescription = "";
+        if (string.IsNullOrWhiteSpace(problemSubject))
+            problemErrors["Subject"] = "Обов'язкове поле";
+
+        if (string.IsNullOrWhiteSpace(problemBody) || problemBody.Length < 10)
+            problemErrors["Body"] = "Мінімум 10 символів";
+
+        if (problemErrors.Count > 0)
+        {
+            StateHasChanged();
+            return;
+        }
+
+        // Повідомлення зберігається в DriverReports: його бачить менеджер або адмін залежно від типу
+        var driverId = AuthService.CurrentUser?.EmployeeId;
+        if (driverId == null || !ReportService.Send(driverId.Value, currentOrder?.Id, problemCategory, problemSubject.Trim(), problemBody.Trim()))
+        {
+            problemSendError = "Не вдалося надіслати повідомлення. Спробуйте ще раз.";
+            StateHasChanged();
+            return;
+        }
+
+        problemSent = true;
+        problemSubject = "";
+        problemBody = "";
+        StateHasChanged();
     }
+
+    private string ProblemErr(string k) => problemErrors.ContainsKey(k) ? "is-invalid" : "";
+    private RenderFragment ProblemMsg(string k) => builder =>
+    {
+        if (problemErrors.TryGetValue(k, out var m))
+        {
+            builder.OpenElement(0, "div");
+            builder.AddAttribute(1, "class", "invalid-feedback-modern");
+            builder.AddContent(2, "⚠ " + m);
+            builder.CloseElement();
+        }
+    };
+
+    private string GetThreatClass() => EmergencyService.CurrentEmergency switch
+    {
+        "Повітряна тривога" or "Ураган" => "danger",
+        "Ожеледиця" or "Перекриття мостів" or "Снігопад" => "",
+        _ => "calm"
+    };
+
+    private string GetThreatIcon() => EmergencyService.CurrentEmergency switch
+    {
+        "Повітряна тривога" => "bi-exclamation-triangle-fill",
+        "Ураган" => "bi-tornado",
+        "Снігопад" => "bi-cloud-snow-fill",
+        "Ожеледиця" => "bi-snow2",
+        "Перекриття мостів" => "bi-sign-stop-fill",
+        _ => "bi-info-circle-fill"
+    };
+
+    private string GetThreatAdvice() => EmergencyService.CurrentEmergency switch
+    {
+        "Повітряна тривога" => "Згідно з протоколом безпеки: якщо ви на пункті — залишайтеся та очікуйте. Якщо в дорозі — рухайтеся до найближчого безпечного місця очікування.",
+        "Ураган" => "Сильний вітер (понад 25 м/с). Виїзд заборонено. Якщо ви в дорозі — негайно зупиніться в безпечному місці та очікуйте вказівок диспетчера.",
+        "Снігопад" => "Сильний снігопад. Виїзд заборонено до розчищення основних доріг. Якщо трасу заносить — знайдіть безпечне місце для зупинки.",
+        "Ожеледиця" => "Зменшіть швидкість на 30-50%. Увімкніть протитуманні фари. Збільште дистанцію.",
+        "Перекриття мостів" => "Увага! Всі мостові переходи перекриті. Побудова маршруту через річку неможлива. Очікуйте відновлення руху.",
+        _ => "Дотримуйтесь інструкцій диспетчера."
+    };
+    private string DriverStatusClass(string s) => s switch
+    {
+        "Нове" => "new",
+        "В роботі" => "in-progress",
+        "Призначено" => "new",
+        "В дорозі" => "in-progress",
+        "Призупинено" => "suspended",
+        "Завершено" => "completed",
+        _ => "new"
+    };
 
     private void Logout()
     {
@@ -316,9 +638,208 @@
         Navigation.NavigateTo("/");
     }
 
+    private bool IsActive(string path) => Navigation.Uri.EndsWith(path, StringComparison.OrdinalIgnoreCase);
+
+    private string GetRedirectPath(TransportIn.Models.UserRole? role) => role switch
+    {
+        TransportIn.Models.UserRole.Admin => "/admin-dashboard",
+        TransportIn.Models.UserRole.Manager => "/manager-dashboard",
+        TransportIn.Models.UserRole.Driver => "/driver-dashboard",
+        _ => "/"
+    };
+
+    // ===== Карта маршруту водія =====
+    private ElementReference mapEl;
+    private IJSObjectReference? mapModule;
+    private bool mapReady, mapDirty = true, mapBusy;
+    private int? mapOrderId;
+    private bool routeKnown, routeApprox;
+    private double routeKm, routeMin;
+    private string mapMessage = "";
+
+    private class MapResult
+    {
+        public List<GeoPoint> Geocoded { get; set; } = new();
+        public List<string> Missing { get; set; } = new();
+        public double Km { get; set; }
+        public double Min { get; set; }
+        public bool Approx { get; set; }
+        public bool HasRoute { get; set; }
+        public bool Blocked { get; set; }
+        public string Blocker { get; set; } = "";
+        public bool Rerouted { get; set; }
+        public List<string> Warnings { get; set; } = new();
+    }
+
+    private class GeoPoint
+    {
+        public int Id { get; set; }
+        public double Lat { get; set; }
+        public double Lng { get; set; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Немає замовлення: блок карти не відображається, наступного разу карту треба створити заново
+        if (currentOrder == null)
+        {
+            mapReady = false;
+            mapOrderId = null;
+            return;
+        }
+
+        if (mapBusy || (mapReady && mapOrderId == currentOrder.Id && !mapDirty))
+            return;
+
+        mapBusy = true;
+        try
+        {
+            mapModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/driverMap.js");
+
+            if (!mapReady || mapOrderId != currentOrder.Id)
+            {
+                await mapModule.InvokeVoidAsync("init", mapEl);
+                mapReady = true;
+                mapOrderId = currentOrder.Id;
+                routeKnown = false;
+            }
+
+            mapDirty = false;
+            await DrawRouteAsync();
+        }
+        catch (JSDisconnectedException) { }
+        catch (Exception ex)
+        {
+            mapDirty = false;
+            mapMessage = "Карту не вдалося завантажити: " + ex.Message;
+            StateHasChanged();
+        }
+        finally
+        {
+            mapBusy = false;
+        }
+
+        // Стан змінився, поки малювався маршрут
+        if (mapDirty)
+            StateHasChanged();
+    }
+
+    // Малює пункти замовлення й маршрут, зберігає знайдені координати та оновлює відстань і час
+    private async Task DrawRouteAsync()
+    {
+        if (mapModule == null || currentOrder == null)
+            return;
+
+        var points = OrderService.GetRoutePoints(currentOrder.Id)
+            .Select(p => new { id = p.Id, seq = p.Seq, isLoading = p.IsLoading, address = p.Address, status = p.Status, lat = p.Lat, lng = p.Lng })
+            .ToList();
+
+        // Заборони для маршруту: закриті мости та червоні зони загроз (ті самі, що бачить адмін)
+        var allZones = EmergencyService.GetZones();
+        var blocks = EmergencyService.GetClosedBridges()
+            .Select(b => new { lat = b.Lat, lng = b.Lng, radius = TransportIn.Services.EmergencyService.BridgeRadius, kind = "bridge", name = b.Name })
+            .Concat(allZones.Where(z => z.Level == "danger")
+                .Select(z => new { lat = z.Lat, lng = z.Lng, radius = z.Radius, kind = "zone", name = z.Title }))
+            .ToList();
+        var vias = EmergencyService.GetOpenBridges().Select(b => new[] { b.Lat, b.Lng }).ToList();
+        var zonesPayload = allZones
+            .Select(z => new { lat = z.Lat, lng = z.Lng, radius = z.Radius, level = z.Level, title = z.Title })
+            .ToList();
+
+        var result = await mapModule.InvokeAsync<MapResult?>("showRoute", points, currentOrder.CompletedPoints, blocks, vias, zonesPayload);
+        if (result == null)
+            return;
+
+        foreach (var g in result.Geocoded)
+            OrderService.SavePointCoordinates(g.Id, g.Lat, g.Lng);
+
+        routeKnown = result.HasRoute;
+        if (result.Approx || result.Missing.Count > 0)
+            ScheduleMapRetry();
+        routeApprox = result.Approx;
+        routeKm = result.Km;
+        routeMin = result.Min;
+        if (result.Missing.Count > 0)
+            mapMessage = "Не знайдено на карті: " + string.Join("; ", result.Missing);
+        else if (result.Blocked)
+            mapMessage = "Проїзд неможливий: " + result.Blocker + ". Очікуйте вказівок диспетчера.";
+        else if (result.Rerouted)
+            mapMessage = "Маршрут перебудовано: об'їзд закритих мостів і зон загроз."
+                + (result.Warnings.Count > 0 ? " Маршрут проходить через зону обмеження: " + string.Join(", ", result.Warnings) + ", рух сповільнено." : "");
+        else if (result.Warnings.Count > 0)
+            mapMessage = "Маршрут проходить через зону обмеження: " + string.Join(", ", result.Warnings) + ". Рух сповільнено.";
+        else
+            mapMessage = "";
+
+        StateHasChanged();
+    }
+
+    // Сервіс карт був недоступний (лінія прямая або адреси не знайдено): за 20 с пробуємо ще раз
+    private bool mapRetryPending;
+
+    private void ScheduleMapRetry()
+    {
+        if (mapRetryPending) return;
+        mapRetryPending = true;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20));
+            mapRetryPending = false;
+            if (mapModule == null) return;
+            try
+            {
+                await InvokeAsync(() =>
+                {
+                    mapDirty = true;
+                    StateHasChanged();
+                });
+            }
+            catch { }
+        });
+    }
+
+    // Орієнтовний час: не швидше за міську межу 50 км/год (ТЗ); при ожеледиці швидкість менша на 40%
+    private int RouteMinutes()
+    {
+        var minutes = Math.Max(routeMin, routeKm / 50d * 60d);
+        if (EmergencyService.CurrentEmergency == "Ожеледиця")
+            minutes /= 0.6;
+        return (int)Math.Round(minutes);
+    }
+
+    private string RouteSummary()
+    {
+        if (!routeKnown)
+            return string.IsNullOrEmpty(mapMessage) ? "Розрахунок маршруту…" : "Маршрут не розраховано";
+
+        var text = $"Відстань: ~{routeKm:0.#} км · Час: ~{RouteMinutes()} хв";
+        if (routeApprox)
+            text += " (орієнтовно, за прямими лініями)";
+        if (EmergencyService.CurrentEmergency == "Ожеледиця")
+            text += " · ожеледиця: швидкість зменшено на 40%";
+        return text;
+    }
+
+    private static async Task DisposeMapAsync(IJSObjectReference module)
+    {
+        try
+        {
+            await module.InvokeVoidAsync("dispose");
+            await module.DisposeAsync();
+        }
+        catch { }
+    }
+
     public void Dispose()
     {
+        if (mapModule != null)
+        {
+            var module = mapModule;
+            mapModule = null;
+            _ = DisposeMapAsync(module);
+        }
         EmergencyService.OnChange -= OnEmergencyChanged;
         OrderService.OnChange -= OnOrderChanged;
+        ReportService.OnChange -= OnReportChanged;
     }
 }

@@ -1,0 +1,479 @@
+﻿@page "/history"
+@layout TransportIn.Components.Layout.AdminLayout
+@rendermode InteractiveServer
+@implements IDisposable
+@inject TransportIn.Services.AuthService AuthService
+@inject TransportIn.Services.EmergencyService EmergencyService
+@inject TransportIn.Services.OrderService OrderService
+@inject TransportIn.Services.FleetService FleetService
+@inject TransportIn.Services.ExpertRulesService ExpertRulesService
+@inject TransportIn.Services.EmployeeService EmployeeService
+@inject TransportIn.Services.HistoryService HistoryService
+@inject TransportIn.Services.DriverReportService ReportService
+@inject NavigationManager Navigation
+
+<div class="admin-layout">
+    <aside class="admin-sidebar">
+        <div class="sidebar-header">
+            <h4><i class="bi bi-truck-front-fill"></i> TransportIn</h4>
+            <small>Диспетчерський пульт</small>
+        </div>
+        <nav class="mt-3">
+            @if (AuthService.CurrentUser?.Role == TransportIn.Models.UserRole.Admin)
+            {
+                <a class="nav-link @(IsActive("/admin-dashboard") ? "active" : "")" href="/admin-dashboard"><i class="bi bi-grid-1x2-fill"></i> Панель адміна</a>
+            }
+            @if (AuthService.CurrentUser?.Role == TransportIn.Models.UserRole.Manager)
+            {
+                <a class="nav-link @(IsActive("/manager-dashboard") ? "active" : "")" href="/manager-dashboard"><i class="bi bi-people-fill"></i> Менеджер</a>
+            }
+            @if (AuthService.CurrentUser?.Role == TransportIn.Models.UserRole.Driver)
+            {
+                <a class="nav-link @(IsActive("/driver-dashboard") ? "active" : "")" href="/driver-dashboard"><i class="bi bi-person-badge-fill"></i> Водій</a>
+            }
+            <a class="nav-link @(IsActive("/map-monitor") ? "active" : "")" href="/map-monitor"><i class="bi bi-map"></i> Карта моніторингу</a>
+            @if (AuthService.CurrentUser?.Role != TransportIn.Models.UserRole.Driver)
+            {
+                <a class="nav-link @(IsActive("/history") ? "active" : "")" href="/history"><i class="bi bi-clock-history"></i> Історія</a>
+            }
+           
+        </nav>
+    </aside>
+
+    <main class="admin-main">
+        <div class="top-navbar">
+            <div>
+                <h5 class="mb-0" style="font-weight:600;color:var(--text-primary);">Історія та архіви</h5>
+                <small style="color:var(--text-secondary);">Замовлення, події та застосування правил</small>
+            </div>
+            <div class="user-info">
+                <div class="text-end d-none d-sm-block">
+                    <div class="user-name">@AuthService.CurrentUser?.FullName</div>
+                    <div class="user-role">@AuthService.CurrentUser?.Role</div>
+                </div>
+                <div class="user-avatar">@GetInitials(AuthService.CurrentUser?.FullName)</div>
+            </div>
+        </div>
+
+        <div class="content-section">
+            <!-- ВКЛАДКИ -->
+            <div class="history-tabs">
+                <button class="history-tab @(activeTab == "orders" ? "active" : "")" @onclick='() => activeTab = "orders"'>
+                    <i class="bi bi-archive"></i> Історія замовлень
+                    <span class="tab-count">@filteredOrders.Count</span>
+                </button>
+                <button class="history-tab @(activeTab == "events" ? "active" : "")" @onclick='() => activeTab = "events"'>
+                    <i class="bi bi-activity"></i> Журнал подій
+                    <span class="tab-count">@filteredEvents.Count</span>
+                </button>
+                <button class="history-tab @(activeTab == "rules" ? "active" : "")" @onclick='() => activeTab = "rules"'>
+                    <i class="bi bi-brain"></i> Застосування правил
+                    <span class="tab-count">@filteredRules.Count</span>
+                </button>
+            </div>
+
+            <!-- ==================== ІСТОРІЯ ЗАМОВЛЕНЬ ==================== -->
+            @if (activeTab == "orders")
+            {
+                <div class="modern-card">
+                    <div class="card-body-custom">
+                        <!-- ФІЛЬТРИ -->
+                        <div class="filter-bar">
+                            <div class="filter-group">
+                                <label>Дата від</label>
+                                <input type="text" class="dark-input" @bind="orderFilter.DateFrom" placeholder="ДД.ММ.РРРР" />
+                            </div>
+                            <div class="filter-group">
+                                <label>Дата до</label>
+                                <input type="text" class="dark-input" @bind="orderFilter.DateTo" placeholder="ДД.ММ.РРРР" />
+                            </div>
+                            <div class="filter-group">
+                                <label>Статус</label>
+                                <select class="dark-input" @bind="orderFilter.Status">
+                                    <option value="">Всі статуси</option>
+                                    <option value="Завершено">Завершено</option>
+                                    <option value="Скасовано">Скасовано</option>
+                                    <option value="В роботі">В роботі</option>
+                                    <option value="Призупинено">Призупинено</option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label>Водій</label>
+                                <select class="dark-input" @bind="orderFilter.Driver">
+                                    <option value="">Всі водії</option>
+                                    @foreach (var d in allDrivers)
+                                    {
+                                        <option value="@d">@d</option>
+                                    }
+                                </select>
+                            </div>
+                            <button class="btn-filter-reset" @onclick="ResetOrderFilter"><i class="bi bi-arrow-counterclockwise"></i> Скинути</button>
+                        </div>
+
+                        @if (filteredOrders.Count == 0)
+                        {
+                            <div class="empty-history">
+                                <i class="bi bi-archive"></i>
+                                <h4>Немає замовлень за обраними фільтрами</h4>
+                                <p>Спробуйте змінити параметри пошуку</p>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="modern-table">
+                                    <thead>
+                                        <tr>
+                                            <th>№</th>
+                                            <th>Дата</th>
+                                            <th>Замовник</th>
+                                            <th>Вантаж</th>
+                                            <th>Маршрут</th>
+                                            <th>Водій</th>
+                                            <th>ТЗ</th>
+                                            <th>Статус</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var o in filteredOrders)
+                                        {
+                                            <tr class="history-table-row" style="cursor:pointer" @onclick="() => ToggleOrder(o.Id)">
+                                                <td><span class="history-id">#@o.Id</span></td>
+                                                <td><span class="history-date">@o.Date</span></td>
+                                                <td>
+                                                    <div style="font-weight:600;color:var(--text-primary)">@o.CustomerCompany</div>
+                                                    <div style="font-size:.78rem;color:var(--text-secondary)">@o.CustomerName</div>
+                                                </td>
+                                                <td>@o.CargoName<br><span style="font-size:.78rem;color:var(--text-secondary)">@o.WeightTons т · @o.VolumeM3 м³</span></td>
+                                                <td style="font-size:.82rem">
+                                                    @foreach (var p in o.Points)
+                                                    {
+                                                        <div>
+                                                            <i class="bi @(p.IsLoading ? "bi-geo-alt-fill" : "bi-flag-fill")" style="color:@(p.IsLoading ? "var(--primary-blue)" : "var(--success-green)")"></i> @p.Address
+                                                            @if (p.Status != "Нова")
+                                                            {
+                                                                <span class="status-badge in-progress" style="font-size:.68rem;padding:.1rem .4rem;margin-left:.3rem">@p.Status</span>
+                                                            }
+                                                        </div>
+                                                    }
+                                                </td>
+                                                <td>
+                                                    <span class="history-driver">
+                                                        <i class="bi bi-person-badge"></i> @(o.Drivers.Count == 0 ? "—" : string.Join(", ", o.Drivers))
+                                                    </span>
+                                                </td>
+                                                <td><span class="code-text">@(o.Plates.Count == 0 ? "—" : string.Join(", ", o.Plates))</span></td>
+                                                <td><span class="status-badge @OrderStatusClass(o.Status)">@o.Status</span></td>
+                                            </tr>
+                                            @if (expandedOrderId == o.Id)
+                                            {
+                                                <tr>
+                                                    <td colspan="8">
+                                                        @if (o.Steps.Count == 0)
+                                                        {
+                                                            <div style="color:var(--text-secondary);font-size:.85rem">Для цього замовлення історії змін ще немає</div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div class="event-timeline">
+                                                                @foreach (var s in o.Steps)
+                                                                {
+                                                                    <div class="event-item status">
+                                                                        <div class="event-time">@s.Time</div>
+                                                                        <div class="event-desc">@s.Text</div>
+                                                                    </div>
+                                                                }
+                                                            </div>
+                                                        }
+                                                    </td>
+                                                </tr>
+                                            }
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <!-- ==================== ЖУРНАЛ ПОДІЙ ==================== -->
+            @if (activeTab == "events")
+            {
+                <div class="modern-card">
+                    <div class="card-body-custom">
+                        <div class="filter-bar">
+                            <div class="filter-group">
+                                <label>Тип події</label>
+                                <select class="dark-input" @bind="eventFilter.Type">
+                                    <option value="">Всі типи</option>
+                                    <option value="threat">Загрози</option>
+                                    <option value="status">Зміни статусів</option>
+                                    <option value="msg">Повідомлення</option>
+                                </select>
+                            </div>
+                            <div class="filter-group">
+                                <label>Пошук</label>
+                                <input type="text" class="dark-input" @bind="eventFilter.Search" placeholder="Ключове слово..." />
+                            </div>
+                            <button class="btn-filter-reset" @onclick="ResetEventFilter"><i class="bi bi-arrow-counterclockwise"></i> Скинути</button>
+                        </div>
+
+                        @if (filteredEvents.Count == 0)
+                        {
+                            <div class="empty-history">
+                                <i class="bi bi-activity"></i>
+                                <h4>Подій не знайдено</h4>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="event-timeline">
+                                @foreach (var ev in filteredEvents)
+                                {
+                                    <div class="event-item @ev.Type">
+                                        <div class="event-time">@ev.Time</div>
+                                        <div class="event-title">
+                                            <span class="event-tag @ev.Type">@ev.TypeLabel</span>
+                                            @ev.Title
+                                        </div>
+                                        <div class="event-desc">@ev.Description</div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+
+            <!-- ==================== ЗАСТОСУВАННЯ ПРАВИЛ ==================== -->
+            @if (activeTab == "rules")
+            {
+                <div class="modern-card">
+                    <div class="card-body-custom">
+                        @if (filteredRules.Count == 0)
+                        {
+                            <div class="empty-history">
+                                <i class="bi bi-brain"></i>
+                                <h4>Правила ще не застосовувались</h4>
+                                <p>Історія застосування експертних правил буде з'являтися тут автоматично при виникненні загроз</p>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="table-responsive">
+                                <table class="modern-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Час</th>
+                                            <th>Загроза</th>
+                                            <th>Спрацювало правило</th>
+                                            <th>Рекомендація</th>
+                                            <th>Об'єкт</th>
+                                            <th>Результат</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var r in filteredRules)
+                                        {
+                                            <tr class="history-table-row">
+                                                <td><span class="history-date">@r.Time</span></td>
+                                                <td><strong>@r.Threat</strong></td>
+                                                <td>@r.RuleName</td>
+                                                <td style="font-size:.85rem">@r.Recommendation</td>
+                                                <td>
+                                                    <span class="history-driver">
+                                                        <i class="bi bi-truck"></i> @r.Target
+                                                    </span>
+                                                </td>
+                                                <td><span class="status-badge @(r.Result == "Виконано" ? "completed" : "suspended")">@r.Result</span></td>
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    </main>
+</div>
+
+@code {
+    private string activeTab = "orders";
+    private int? expandedOrderId;
+
+    private const string TimeFormat = "dd.MM.yyyy HH:mm";
+
+    // ===== МОДЕЛІ =====
+    private class PointVM { public bool IsLoading; public string Address = ""; public string Status = ""; }
+    private class StepVM { public string Time = ""; public string Text = ""; }
+    private class OrderHistoryVM
+    {
+        public int Id; public DateTime? DateValue; public string Date = "—";
+        public string CustomerCompany = ""; public string CustomerName = "";
+        public string CargoName = ""; public double WeightTons; public double VolumeM3;
+        public List<string> Drivers = new(); public List<string> Plates = new();
+        public string Status = "";
+        public List<PointVM> Points = new(); public List<StepVM> Steps = new();
+    }
+    private class EventVM
+    {
+        public string Time = ""; public string Type = ""; public string TypeLabel = "";
+        public string Title = ""; public string Description = "";
+    }
+    private class RuleHistoryVM
+    {
+        public string Time = ""; public string Threat = ""; public string RuleName = "";
+        public string Recommendation = ""; public string Target = ""; public string Result = "";
+    }
+
+    // ===== ФІЛЬТРИ =====
+    private class OrderFilter { public string DateFrom = ""; public string DateTo = ""; public string Status = ""; public string Driver = ""; }
+    private class EventFilter { public string Type = ""; public string Search = ""; }
+
+    private OrderFilter orderFilter = new();
+    private EventFilter eventFilter = new();
+
+    // ===== ДАНІ З БД =====
+    private List<OrderHistoryVM> allOrders = new();
+    private List<EventVM> allEvents = new();
+    private List<RuleHistoryVM> allRules = new();
+    private List<string> allDrivers = new();
+
+    protected override void OnInitialized()
+    {
+        if (AuthService.CurrentUser?.Role == TransportIn.Models.UserRole.Driver)
+        {
+            Navigation.NavigateTo("/driver-dashboard");
+            return;
+        }
+
+        OrderService.OnChange += OnDataChanged;
+        ReportService.OnChange += OnDataChanged;
+        LoadHistory();
+    }
+
+    private void LoadHistory()
+    {
+        allOrders = HistoryService.GetOrders().Select(o => new OrderHistoryVM
+        {
+            Id = o.Id,
+            DateValue = o.At?.ToLocalTime(),
+            Date = o.At.HasValue ? o.At.Value.ToLocalTime().ToString(TimeFormat) : "—",
+            CustomerCompany = o.CustomerCompany,
+            CustomerName = o.CustomerName,
+            CargoName = o.CargoName,
+            WeightTons = o.WeightTons,
+            VolumeM3 = o.VolumeM3,
+            Drivers = o.Drivers,
+            Plates = o.Plates,
+            Status = o.Status,
+            Points = o.Points.Select(p => new PointVM { IsLoading = p.IsLoading, Address = p.Address, Status = p.Status }).ToList(),
+            Steps = o.Steps.Select(s => new StepVM { Time = s.At.ToLocalTime().ToString(TimeFormat), Text = s.Text }).ToList()
+        }).ToList();
+
+        allDrivers = allOrders.SelectMany(o => o.Drivers).Distinct().OrderBy(d => d).ToList();
+
+        allEvents = HistoryService.GetEvents().Select(e => new EventVM
+        {
+            Time = e.At.ToLocalTime().ToString(TimeFormat),
+            Type = e.Type,
+            TypeLabel = e.TypeLabel,
+            Title = e.Title,
+            Description = e.Description
+        }).ToList();
+
+        allRules = HistoryService.GetRules().Select(r => new RuleHistoryVM
+        {
+            Time = r.At.ToLocalTime().ToString(TimeFormat),
+            Threat = r.Threat,
+            RuleName = r.RuleName,
+            Recommendation = r.Recommendation,
+            Target = r.Target,
+            Result = r.Result
+        }).ToList();
+    }
+
+    private void OnDataChanged() => InvokeAsync(() =>
+    {
+        LoadHistory();
+        StateHasChanged();
+    });
+
+    private void ToggleOrder(int id) => expandedOrderId = expandedOrderId == id ? null : id;
+
+    // ===== ФІЛЬТРАЦІЯ =====
+    private List<OrderHistoryVM> filteredOrders
+    {
+        get
+        {
+            var list = allOrders.AsEnumerable();
+            if (!string.IsNullOrEmpty(orderFilter.Status))
+                list = list.Where(o => o.Status == orderFilter.Status);
+            if (!string.IsNullOrEmpty(orderFilter.Driver))
+                list = list.Where(o => o.Drivers.Contains(orderFilter.Driver));
+
+            if (!string.IsNullOrEmpty(orderFilter.DateFrom))
+            {
+                var from = ParseDate(orderFilter.DateFrom);
+                list = list.Where(o => o.DateValue.HasValue && o.DateValue.Value >= from);
+            }
+            if (!string.IsNullOrEmpty(orderFilter.DateTo))
+            {
+                var to = ParseDate(orderFilter.DateTo) + TimeSpan.FromDays(1);
+                list = list.Where(o => o.DateValue.HasValue && o.DateValue.Value <= to);
+            }
+
+            return list.ToList();
+        }
+    }
+
+    private List<EventVM> filteredEvents
+    {
+        get
+        {
+            var list = allEvents.AsEnumerable();
+            if (!string.IsNullOrEmpty(eventFilter.Type))
+                list = list.Where(e => e.Type == eventFilter.Type);
+            if (!string.IsNullOrEmpty(eventFilter.Search))
+            {
+                var s = eventFilter.Search.ToLower();
+                list = list.Where(e => e.Title.ToLower().Contains(s) || e.Description.ToLower().Contains(s));
+            }
+            return list.ToList();
+        }
+    }
+
+    private List<RuleHistoryVM> filteredRules => allRules;
+
+    private DateTime ParseDate(string s)
+    {
+        if (DateTime.TryParseExact(s, "dd.MM.yyyy", null, System.Globalization.DateTimeStyles.None, out var d)) return d;
+        if (DateTime.TryParse(s, out d)) return d;
+        return DateTime.MinValue;
+    }
+
+    private void ResetOrderFilter() { orderFilter = new OrderFilter(); }
+    private void ResetEventFilter() { eventFilter = new EventFilter(); }
+
+    private string OrderStatusClass(string s) => s switch
+    {
+        "Завершено" => "completed",
+        "Скасовано" => "cancelled",
+        "В роботі" => "in-progress",
+        "Призупинено" => "suspended",
+        _ => "new"
+    };
+
+    private string GetInitials(string? n) { if (string.IsNullOrWhiteSpace(n)) return "?"; var p = n.Split(' ', StringSplitOptions.RemoveEmptyEntries); return p.Length >= 2 ? $"{p[0][0]}{p[1][0]}".ToUpper() : n[..Math.Min(2, n.Length)].ToUpper(); }
+
+    private bool IsActive(string path) => Navigation.Uri.EndsWith(path, StringComparison.OrdinalIgnoreCase);
+
+    public void Dispose()
+    {
+        OrderService.OnChange -= OnDataChanged;
+        ReportService.OnChange -= OnDataChanged;
+    }
+}
